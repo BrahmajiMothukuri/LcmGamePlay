@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pie Fraction Game — Arcade Edition</title>
+  <style>
+    :root{
+      --bg1: #0f1724;
+      --bg2: #0f1724;
+    }
+    /* animated background gradient */
+    body{
+      margin:0; padding:24px; min-height:100vh; font-family: 'Poppins', Segoe UI, sans-serif;
+      background: linear-gradient(120deg,#061826 0%, #073046 50%, #0b3a2f 100%);
+      transition: background 1s ease;
+      overflow:hidden;
+      display:flex; align-items:center; justify-content:center;
+    }
+
+    /* pulsating colorful background animation layers */
+    .bg-animated{ position:fixed; inset:0; z-index:0; pointer-events:none; }
+    .bg-animated::before{
+      content:''; position:absolute; inset:-20%; background:radial-gradient(circle at 10% 20%, rgba(255,100,100,0.12), transparent 12%), radial-gradient(circle at 80% 80%, rgba(50,200,255,0.10), transparent 14%);
+      animation: moveBg 12s linear infinite;
+      filter: blur(40px);
+    }
+    @keyframes moveBg{
+      0%{ transform:translate(0,0) scale(1);} 50%{ transform:translate(-6%,4%) scale(1.05);} 100%{ transform:translate(0,0) scale(1);} }
+
+    .app{ position:relative; z-index:2; width:100%; max-width:1080px; padding:28px; border-radius:16px; background:linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.03)); box-shadow:0 12px 40px rgba(2,6,23,0.6); backdrop-filter: blur(8px); color:#e6f1f1; }
+
+    header{ text-align:center; margin-bottom:12px; }
+    h1{ margin:0; font-size:22px; letter-spacing:0.6px; }
+
+    .intro-screen{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; background:linear-gradient(180deg, rgba(0,0,0,0.25), rgba(0,0,0,0.45)); border-radius:16px; z-index:6; }
+    .intro-text{ font-size:48px; font-weight:900; text-transform:uppercase; letter-spacing:4px; transform-origin:center; }
+
+    /* pop/boom animation */
+    .boom{ animation:boomIn 1s cubic-bezier(.2,.9,.2,1) forwards; color:yellowgreen;}
+    @keyframes boomIn{ 0%{ transform:scale(.6) rotate(-6deg) translateY(-20px); opacity:0 } 35%{ transform:scale(1.12) rotate(8deg) } 70%{ transform:scale(.96) rotate(-4deg) } 100%{ transform:scale(1) rotate(0); opacity:1 } }
+
+    .app.playing-glow{ box-shadow:0 12px 60px rgba(19,119,255,0.12), 0 6px 30px rgba(3,191,138,0.06); }
+
+    .controls{ display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; margin-bottom:14px; }
+    select,input,button{ padding:8px 10px; border-radius:8px; border:none; }
+    button{ cursor:pointer; font-weight:700; }
+    .Button{ cursor:pointer; font-weight:700; border:none 0px; }
+    .Button:hover{
+        transform: scale(1.2);
+        transition:0.2 sec;
+        background-color:rgb(82, 241, 169);
+        color:rgb(33, 74, 50);
+        border-radius:10px;
+        border:0px;
+    }
+
+    .board{ display:flex; justify-content:center; align-items:center; gap:34px; margin-top:6px; }
+    .card{ background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01)); border-radius:12px; padding:12px; width:260px; text-align:center; box-shadow:0 6px 18px rgba(0,0,0,0.35); }
+
+    .message{ text-align:center; margin-top:14px; font-weight:700; }
+    .message.success{ color:#a8ffbf; }
+    .message.error{ color:#ffb3b3; }
+
+    /* shake / wrong effect */
+    .wrong{ animation:shake 0.5s ease-in-out; }
+    @keyframes shake{ 0%,100%{ transform:translateX(0);} 20%{ transform:translateX(-8px)} 40%{ transform:translateX(8px)} 60%{ transform:translateX(-6px)} 80%{ transform:translateX(6px)} }
+
+    /* timer circle */
+    .timer-wrap{ display:flex; align-items:center; gap:12px; justify-content:center; }
+    .timer-num{ font-size:18px; font-weight:800; }
+
+    /* confetti canvas sits on top */
+    #confetti-canvas{ position:fixed; inset:0; z-index:9999; pointer-events:none; }
+
+    /* small helper for intro/lose overlay text styling */
+    .overlay-text{ font-size:40px; font-weight:900; text-shadow:0 6px 18px rgba(0,0,0,0.5); }
+
+    /* subtle pulse for playing state */
+    .pulse{ animation:pulseBG 3s ease-in-out infinite; }
+    @keyframes pulseBG{ 0%{ box-shadow:0 12px 40px rgba(3,191,138,0.06)} 50%{ box-shadow:0 18px 80px rgba(16,185,129,0.14)} 100%{ box-shadow:0 12px 40px rgba(3,191,138,0.06)} }
+
+  </style>
+</head>
+<body>
+  <div class="bg-animated"></div>
+  <div id="root" class="app"></div>
+
+  <!-- React + Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- confetti -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+  <canvas id="confetti-canvas"></canvas>
+
+  <script type="text/babel">
+  const { useState, useEffect, useRef } = React;
+
+  // simple WebAudio helper (no external files)
+  function makeAudioContext(){
+    try{ return new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return null; }
+  }
+
+  const audioCtx = makeAudioContext();
+  function playClick(){ if(!audioCtx) return; const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.type='square'; o.frequency.value=880; g.gain.value=0.05; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.05); }
+  function playWin(){ if(!audioCtx) return; const now=audioCtx.currentTime; const o1=audioCtx.createOscillator(); const o2=audioCtx.createOscillator(); const g=audioCtx.createGain(); o1.type='sine'; o2.type='sine'; o1.frequency.setValueAtTime(440,now); o2.frequency.setValueAtTime(660,now); g.gain.setValueAtTime(0.08, now); o1.connect(g); o2.connect(g); g.connect(audioCtx.destination); o1.start(now); o2.start(now); o1.frequency.exponentialRampToValueAtTime(880, now+0.35); o2.frequency.exponentialRampToValueAtTime(1100, now+0.35); g.gain.exponentialRampToValueAtTime(0.001, now+0.45); o1.stop(now+0.5); o2.stop(now+0.5); }
+  function playLose(){ if(!audioCtx) return; const now=audioCtx.currentTime; const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.type='sawtooth'; o.frequency.setValueAtTime(220, now); g.gain.setValueAtTime(0.08, now); o.connect(g); g.connect(audioCtx.destination); o.start(now); o.frequency.exponentialRampToValueAtTime(60, now+0.6); g.gain.exponentialRampToValueAtTime(0.001, now+0.8); o.stop(now+0.9); }
+
+  // SVG pie helpers (same as original)
+  function polarToCartesian(cx, cy, r, angleDeg){ const angleRad=(angleDeg-90)*Math.PI/180.0; return {x: cx+(r*Math.cos(angleRad)), y: cy+(r*Math.sin(angleRad))}; }
+  function describeArc(cx, cy, r, startAngle, endAngle){ const start=polarToCartesian(cx,cy,r,endAngle); const end=polarToCartesian(cx,cy,r,startAngle); const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1'; return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x} ${end.y} Z`; }
+
+  function Pie({den, filled, onSliceClick, size=160, colors=["rgba(48,129,106,0.60)","rgba(48,129,106,0.60)"], label}){
+    const cx=size/2, cy=size/2, r=size/2-6; const angleStep=360/den;
+    return (
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle cx={cx} cy={cy} r={r} fill="#fff" stroke="#334155" strokeWidth={1}/>
+        {Array.from({length:den}).map((_,i)=>{
+          const start=i*angleStep; const end=(i+1)*angleStep; const path=describeArc(cx,cy,r,start,end); const isFilled=filled[i];
+          return (
+            <g key={i} className="slice" onClick={()=>{ onSliceClick && onSliceClick(i); playClick(); }}>
+              <path d={path} stroke="#0f1724" strokeWidth={0.6} fill={isFilled? colors[0] : 'transparent'} opacity={isFilled?1:0.06} />
+              <path d={path} stroke="#cbd5e1" strokeWidth={0.6} fill={'none'} />
+            </g>
+          );
+        })}
+        {label && <text x={cx} y={cy+4} textAnchor="middle" fontWeight={700} fontSize={14} fill="#0f1724">{label}</text>}
+      </svg>
+    );
+  }
+
+  function App(){
+    const defaultDen = 6;
+    const [den, setDen] = useState(defaultDen);
+    const [a, setA] = useState(2);
+    const [b, setB] = useState(1);
+    const [leftFilled, setLeftFilled] = useState(()=>Array.from({length:defaultDen}).map((_,i)=> i<2));
+    const [rightFilled, setRightFilled] = useState(()=>Array.from({length:defaultDen}).map((_,i)=> i<1));
+    const [resultFilled, setResultFilled] = useState(()=>Array.from({length:defaultDen}).map(()=>false));
+    const [resultNum, setResultNum] = useState('');
+    const [resultDen, setResultDen] = useState('');
+    const [message, setMessage] = useState('Click shaded slices to transfer them to the result pie.');
+    const [resultMessage, setResultMessage] = useState('');
+    const [isCorrect, setIsCorrect] = useState(null);
+
+    // game phases: intro -> playing -> won -> lost
+    const [phase, setPhase] = useState('intro');
+    const [timeLeft, setTimeLeft] = useState(45);
+    const timerRef = useRef(null);
+
+    // init/reset when den/a/b change
+    useEffect(()=>{
+      setLeftFilled(Array.from({length:den}).map((_,i)=> i < a));
+      setRightFilled(Array.from({length:den}).map((_,i)=> i < b));
+      setResultFilled(Array.from({length:den}).map(()=>false));
+      setMessage('Click shaded slices to transfer them to the result pie.');
+      setResultMessage(''); setIsCorrect(null); setResultNum(''); setResultDen('');
+    },[den,a,b]);
+
+    // intro handling: show intro for 1s then start playing
+    useEffect(()=>{
+      let t;
+      if(phase === 'intro'){
+        // pause timer
+        clearInterval(timerRef.current);
+        setTimeLeft(45);
+        t = setTimeout(()=>{ setPhase('playing'); }, 1000); // 1s intro
+      }
+      if(phase === 'won' || phase === 'lost'){
+        // during celebration or lost screen, stop timer
+        clearInterval(timerRef.current);
+      }
+      return ()=> clearTimeout(t);
+    },[phase]);
+
+    // timer effect when playing
+    useEffect(()=>{
+      if(phase !== 'playing') return;
+      // start timer
+      clearInterval(timerRef.current);
+      timerRef.current = setInterval(()=>{
+        setTimeLeft(t=>{
+          if(t <= 1){ clearInterval(timerRef.current); onTimeUp(); return 0; }
+          return t-1;
+        });
+      },1000);
+      return ()=> clearInterval(timerRef.current);
+    },[phase]);
+
+    function onTimeUp(){
+      setPhase('lost'); setResultMessage('⏰ Time up!'); setIsCorrect(false); playLose();
+      // show lose overlay then next round
+      setTimeout(()=>{ startNextRound(); }, 1800);
+    }
+
+    function startNextRound(){
+      // randomize denominator and numerators and go to intro
+      const newDen = [3,4,6,8,12][Math.floor(Math.random()*5)];
+      const max = newDen; const na = Math.floor(Math.random()*(max+1)); const nb = Math.floor(Math.random()*(max+1));
+      setDen(newDen); setA(na); setB(nb);
+      setPhase('intro');
+      // small background pulse effect
+      document.querySelector('.app')?.classList.add('playing-glow');
+      setTimeout(()=>document.querySelector('.app')?.classList.remove('playing-glow'),1200);
+    }
+
+    function transferFrom(source, idx){
+      let srcArr = source === 'left' ? [...leftFilled] : [...rightFilled];
+      if(!srcArr[idx]){ setMessage('That slice is not shaded — pick a shaded slice.'); return; }
+      const newResult = [...resultFilled];
+      const firstEmptyIndex = newResult.findIndex(f=>!f);
+      if(firstEmptyIndex === -1){ setMessage('The result pie is full.'); return; }
+      srcArr[idx] = false; newResult[firstEmptyIndex] = true;
+      if(source==='left') setLeftFilled(srcArr); else setRightFilled(srcArr);
+      setResultFilled(newResult); setMessage(`Transferred slice to result pie. Now at ${newResult.filter(Boolean).length}/${den}`); setResultMessage(''); setIsCorrect(null);
+    }
+
+    function sliceClickFactory(side){ return (i)=>{
+      if(phase !== 'playing') return; // only allow interactions when playing
+      if(side==='result'){
+        if(!resultFilled[i]){ setMessage('This slice is not in the result.'); return; }
+        const newRes = [...resultFilled]; newRes[i]=false;
+        const lf=[...leftFilled]; const rf=[...rightFilled]; const originalLeftCount = a; const originalRightCount = b;
+        const currentLeftCount = lf.filter(Boolean).length; const currentRightCount = rf.filter(Boolean).length;
+        if (currentLeftCount < originalLeftCount){ const idx = lf.findIndex(f=>!f); if(idx!==-1){ lf[idx]=true; setLeftFilled(lf); setResultFilled(newRes); setMessage('Returned slice to left pie.'); return; } }
+        if (currentRightCount < originalRightCount){ const idx = rf.findIndex(f=>!f); if(idx!==-1){ rf[idx]=true; setRightFilled(rf); setResultFilled(newRes); setMessage('Returned slice to right pie.'); return; } }
+        setMessage('No available slot to return the slice to a source pie.'); return;
+      }
+      transferFrom(side,i);
+    }}
+
+    function checkAnswer(){
+      if(phase !== 'playing') return;
+      const resCount = resultFilled.filter(Boolean).length; const expectedNum = a + b; const expectedDen = den;
+      const userNum = Number(resultNum); const userDen = Number(resultDen);
+      const visualCheck = (resCount === Math.min(expectedNum, den));
+      const numericalCheck = (userNum === expectedNum && userDen === expectedDen);
+      if(visualCheck && numericalCheck){
+        setResultMessage('🎉 Correct!'); setIsCorrect(true); setPhase('won'); playWin(); // confetti
+        // confetti burst
+        const duration = 1200; const end = Date.now() + duration;
+        (function frame(){ confetti({ particleCount: 40, spread: 80, origin: { x: Math.random(), y: Math.random()*0.4 } }); if(Date.now() < end) requestAnimationFrame(frame); })();
+        setTimeout(()=>{ startNextRound(); }, 1600);
+      } else {
+        setResultMessage('❌ Oops! Try again.'); setIsCorrect(false); document.querySelector('.app')?.classList.add('wrong'); setTimeout(()=>document.querySelector('.app')?.classList.remove('wrong'),500); }
+    }
+
+    function reset(){ setLeftFilled(Array.from({length:den}).map((_,i)=> i < a)); setRightFilled(Array.from({length:den}).map((_,i)=> i < b)); setResultFilled(Array.from({length:den}).map(()=>false)); setMessage('Reset. Click shaded slices to transfer them.'); setResultMessage(''); setIsCorrect(null); setResultNum(''); setResultDen(''); }
+
+    // small UI values
+    const currentResultCount = resultFilled.filter(Boolean).length;
+
+    return (
+      <div style={{position:'relative'}}>
+        {phase === 'intro' && (
+          <div className="intro-screen">
+            <div className="intro-text boom">LET'S PLAYYY....</div>
+            <div style={{marginTop:12, color:'#cfeff6'}}>Get ready — new round is starting</div>
+          </div>
+        )}
+
+        <header><h1>Pie Fraction Game — Arcade Edition</h1></header>
+
+        <div className="controls">
+          <label style={{fontWeight:700}}>Denominator:
+            <select value={den} onChange={e=>setDen(Number(e.target.value))} disabled={phase!=='playing'} style={{marginLeft:8}}>
+              <option value={3}>3</option><option value={4}>4</option><option value={6}>6</option><option value={8}>8</option><option value={12}>12</option>
+            </select>
+          </label>
+
+          <label>Left numerator:
+            <input type="number" min="0" max={den} value={a} onChange={e=>setA(Math.max(0,Math.min(Number(e.target.value)||0,den)))} style={{width:60,marginLeft:8}} disabled={phase!=='playing'} />
+          </label>
+
+          <label>Right numerator:
+            <input type="number" min="0" max={den} value={b} onChange={e=>setB(Math.max(0,Math.min(Number(e.target.value)||0,den)))} style={{width:60,marginLeft:8}} disabled={phase!=='playing'} />
+          </label>
+
+          <button onClick={reset}>Reset</button>
+          <button onClick={startNextRound}>Next (Random)</button>
+        </div>
+
+        <div style={{display:'flex', justifyContent:'center'}}>
+          <div className="board">
+            <div className="card">
+              <div style={{fontWeight:800, marginBottom:8}}>Left: {a}/{den}</div>
+              <Pie den={den} filled={leftFilled} onSliceClick={sliceClickFactory('left')} label={'+'} />
+              <div style={{marginTop:8, fontSize:13}}>Click a shaded slice to move it to result</div>
+            </div>
+
+            <div className="card">
+              <div style={{display:'flex', justifyContent:'center', alignItems:'center', gap:12}}>
+                <div style={{fontWeight:800}}>{currentResultCount}/{den}</div>
+                <div className="timer-wrap">
+                  <div className="timer-num">⏱ {timeLeft}s</div>
+                </div>
+              </div>
+
+              <Pie den={den} filled={resultFilled} onSliceClick={sliceClickFactory('result')} label={'='} />
+
+              <div style={{display:'flex', gap:8, justifyContent:'center', marginTop:8}}>
+                <input type="number" min="0" className="numerator" value={resultNum} onChange={e=>setResultNum(e.target.value)} placeholder="num" style={{width:70}} />
+                <input type="number" min="1" className="denominator" value={resultDen} onChange={e=>setResultDen(e.target.value)} placeholder="den" style={{width:70}} />
+                <button class="Button" onClick={checkAnswer}>Check</button>
+              </div>
+
+              <div style={{marginTop:8, fontSize:13}}>Click result slices to return them</div>
+            </div>
+
+            <div className="card">
+              <div style={{fontWeight:800, marginBottom:8}}>Right: {b}/{den}</div>
+              <Pie den={den} filled={rightFilled} onSliceClick={sliceClickFactory('right')} label={''} />
+              <div style={{marginTop:8, fontSize:13}}>Click a shaded slice to move it to result</div>
+            </div>
+
+          </div>
+        </div>
+
+        <div className={`message ${isCorrect===true? 'success' : isCorrect===false? 'error':''}`}>{resultMessage || message}</div>
+
+        {/* overlays for win or lose while showing */}
+        {phase === 'won' && (
+          <div style={{position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', zIndex:7}}>
+            <div className="overlay-text" style={{color:'#a8ffbf'}}>YOU WIN! 🎉</div>
+          </div>
+        )}
+        {phase === 'lost' && (
+          <div style={{position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', zIndex:7}}>
+            <div className="overlay-text" style={{color:'#ffb3b3'}}>GAME OVER</div>
+          </div>
+        )}
+
+      </div>
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
